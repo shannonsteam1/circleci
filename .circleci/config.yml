@@ -1,32 +1,63 @@
 version: 2.1
 
+orbs:
+  node: circleci/node@6
+
+executors:
+  default:
+    docker:
+      - image: cimg/base:stable
+    resource_class: medium
+
 jobs:
   build:
-    docker:
-      - image: cimg/base:stable
+    executor: default
     steps:
       - checkout
+      - restore_cache:
+          keys:
+            - deps-v1-{{ checksum ".gitignore" }}
+            - deps-v1-
       - run:
-          name: Say hello
-          command: echo "Build job running!"
+          name: Build
+          command: echo "Build complete."
+      - save_cache:
+          key: deps-v1-{{ checksum ".gitignore" }}
+          paths:
+            - ~/.cache
+      - persist_to_workspace:
+          root: .
+          paths:
+            - .
+
+  lint:
+    executor: default
+    steps:
+      - attach_workspace:
+          at: .
       - run:
-          name: Check environment
-          command: uname -a && echo "Node version:" && node --version || true
+          name: Lint
+          command: echo "Lint passed."
 
   test:
-    docker:
-      - image: cimg/base:stable
+    executor: default
+    parallelism: 1
     steps:
-      - checkout
+      - attach_workspace:
+          at: .
       - run:
           name: Run tests
-          command: echo "All tests passed!"
+          command: echo "All tests passed."
+      - store_test_results:
+          path: test-results
+      - store_artifacts:
+          path: test-results
 
   deploy:
-    docker:
-      - image: cimg/base:stable
+    executor: default
     steps:
-      - checkout
+      - attach_workspace:
+          at: .
       - run:
           name: Plan deployment
           command: |
@@ -38,26 +69,30 @@ jobs:
           name: Deploy
           command: echo "Deploying to production... done!"
       - run:
-          name: Update deployment status to running
+          name: Mark deployment running
           command: circleci run release update "${CIRCLE_JOB}" --status=RUNNING
       - run:
-          name: Update deployment status to success
+          name: Mark deployment succeeded
           command: circleci run release update "${CIRCLE_JOB}" --status=SUCCESS
           when: on_success
       - run:
-          name: Update deployment status to failed
+          name: Mark deployment failed
           command: circleci run release update "${CIRCLE_JOB}" --status=FAILED
           when: on_fail
 
 workflows:
-  build-test-deploy:
+  ci:
     jobs:
       - build
+      - lint:
+          requires:
+            - build
       - test:
           requires:
             - build
       - deploy:
           requires:
+            - lint
             - test
           filters:
             branches:
